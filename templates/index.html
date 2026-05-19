@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ARM — Sistem Rekomendasi Produk</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+</head>
+<body>
+
+<!-- HEADER -->
+<header class="header">
+  <div class="header-inner">
+    <div class="logo">
+      <span class="logo-icon">🛒</span>
+      <div>
+        <h1>ARM Retail System</h1>
+        <p>Association Rule Mining · Sistem Rekomendasi Produk</p>
+      </div>
+    </div>
+    <div class="header-stats" id="headerStats">
+      <div class="stat-badge"><span id="statTx">–</span><small>Transaksi</small></div>
+      <div class="stat-badge"><span id="statProd">–</span><small>Produk</small></div>
+      <div class="stat-badge"><span id="statCountry">–</span><small>Negara</small></div>
+    </div>
+  </div>
+</header>
+
+<!-- MAIN LAYOUT -->
+<div class="container">
+
+  <!-- LEFT: Controls -->
+  <aside class="sidebar">
+    <section class="card">
+      <h2>⚙️ Parameter Apriori</h2>
+
+      <label>Negara / Pasar
+        <select id="selCountry"><option>Loading…</option></select>
+      </label>
+
+      <label>Min. Support: <strong id="lblSup">0.02</strong>
+        <input type="range" id="ranSup" min="0.005" max="0.2" step="0.005" value="0.02"
+               oninput="document.getElementById('lblSup').textContent=parseFloat(this.value).toFixed(3)">
+        <small>Seberapa sering itemset muncul dalam semua transaksi.</small>
+      </label>
+
+      <label>Min. Confidence: <strong id="lblConf">0.30</strong>
+        <input type="range" id="ranConf" min="0.1" max="1.0" step="0.05" value="0.30"
+               oninput="document.getElementById('lblConf').textContent=parseFloat(this.value).toFixed(2)">
+        <small>Probabilitas consequent dibeli jika antecedent sudah dibeli.</small>
+      </label>
+
+      <label>Min. Lift: <strong id="lblLift">1.0</strong>
+        <input type="range" id="ranLift" min="1.0" max="5.0" step="0.1" value="1.0"
+               oninput="document.getElementById('lblLift').textContent=parseFloat(this.value).toFixed(1)">
+        <small>Lift > 1 artinya hubungan bukan kebetulan.</small>
+      </label>
+
+      <label>Maks. Panjang Itemset: <strong id="lblMax">2</strong>
+        <input type="range" id="ranMax" min="1" max="4" step="1" value="2"
+               oninput="document.getElementById('lblMax').textContent=this.value">
+      </label>
+
+      <button class="btn-primary" id="btnRun" onclick="runAlgorithm()">
+        ▶ Jalankan Apriori
+      </button>
+    </section>
+
+    <!-- Cart Recommender -->
+    <section class="card" id="cardRecommend" style="display:none">
+      <h2>🎯 Rekomendasi Keranjang</h2>
+      <p class="hint">Ketik nama produk, lalu lihat rekomendasi.</p>
+
+      <div class="autocomplete-wrap">
+        <input type="text" id="cartInput" placeholder="Cari produk…" autocomplete="off"
+               oninput="autocomplete(this.value)">
+        <div class="autocomplete-list" id="acList"></div>
+      </div>
+
+      <div id="cartItems" class="cart-items"></div>
+      <button class="btn-secondary" onclick="getRecommendations()" style="margin-top:10px">
+        🔍 Cari Rekomendasi
+      </button>
+
+      <div id="recResults"></div>
+    </section>
+  </aside>
+
+  <!-- RIGHT: Results -->
+  <main class="main-content">
+
+    <!-- Tabs -->
+    <nav class="tabs">
+      <button class="tab active" onclick="showTab('tabRules', this)">📋 Aturan Asosiasi</button>
+      <button class="tab" onclick="showTab('tabCharts', this)">📊 Visualisasi</button>
+      <button class="tab" onclick="showTab('tabPopular', this)">🏆 Produk Populer</button>
+    </nav>
+
+    <!-- Tab: Rules -->
+    <div id="tabRules" class="tab-content active">
+      <div id="rulesInfo" class="info-bar" style="display:none"></div>
+      <div id="rulesLoading" class="loading" style="display:none">
+        <div class="spinner"></div> Memproses data… (ini bisa 10–30 detik)
+      </div>
+      <div class="table-wrap">
+        <table id="rulesTable">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Antecedent (Jika membeli…)</th>
+              <th>Consequent (Maka beli juga…)</th>
+              <th>Support</th>
+              <th>Confidence</th>
+              <th>Lift</th>
+              <th>Kekuatan</th>
+            </tr>
+          </thead>
+          <tbody id="rulesTbody">
+            <tr><td colspan="7" class="empty">Belum ada data. Jalankan algoritma terlebih dahulu.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tab: Charts -->
+    <div id="tabCharts" class="tab-content">
+      <div class="charts-grid">
+        <div class="chart-card">
+          <h3>Distribusi Lift (Top 50 Rules)</h3>
+          <canvas id="chartLift"></canvas>
+        </div>
+        <div class="chart-card">
+          <h3>Support vs Confidence</h3>
+          <canvas id="chartScatter"></canvas>
+        </div>
+        <div class="chart-card full">
+          <h3>Produk Paling Sering Muncul dalam Rules</h3>
+          <canvas id="chartFreq"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab: Popular -->
+    <div id="tabPopular" class="tab-content">
+      <div id="popularLoading" class="loading" style="display:none">
+        <div class="spinner"></div> Memuat data populer…
+      </div>
+      <div id="popularContent">
+        <p class="hint">Jalankan algoritma untuk melihat produk terpopuler.</p>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>
