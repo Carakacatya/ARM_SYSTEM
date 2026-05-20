@@ -1,17 +1,31 @@
-/* ── State ───────────────────────────────────────────────────── */
-let allItems  = [];
+/* ─────────────────────────────────────────────
+   STATE
+───────────────────────────────────────────── */
 let cartItems = [];
 let chartLift, chartScatter, chartFreq;
+let acTimer   = null;
 
-/* ── Init ─────────────────────────────────────────────────────── */
-document.addEventListener('DOMContentLoaded', () => {
+/* ─────────────────────────────────────────────
+   INIT
+───────────────────────────────────────────── */
+window.addEventListener('DOMContentLoaded', () => {
   fetchStats();
   fetchCountries();
-  fetchItems();
+
+  // Pasang event listener ke input — ini kunci agar dropdown muncul
+  const inp = document.getElementById('cartInput');
+  inp.addEventListener('input', function() {
+    doSearch(this.value);
+  });
+  inp.addEventListener('focus', function() {
+    if (this.value.length >= 2) doSearch(this.value);
+  });
 });
 
-/* ── Helpers ──────────────────────────────────────────────────── */
-function fmt(n) { return (n * 100).toFixed(2) + '%'; }
+/* ─────────────────────────────────────────────
+   HELPERS
+───────────────────────────────────────────── */
+function fmt(n)     { return (n * 100).toFixed(2) + '%'; }
 function fmtLift(n) { return n.toFixed(3); }
 
 function showTab(id, btn) {
@@ -21,41 +35,187 @@ function showTab(id, btn) {
   btn.classList.add('active');
 }
 
-/* ── Fetch stats ──────────────────────────────────────────────── */
+function closeDropdown() {
+  const list = document.getElementById('acList');
+  list.innerHTML = '';
+  list.classList.remove('open');
+}
+
+/* ─────────────────────────────────────────────
+   STATS & COUNTRIES
+───────────────────────────────────────────── */
 async function fetchStats() {
-  const r = await fetch('/api/stats');
-  const d = await r.json();
-  document.getElementById('statTx').textContent      = d.total_transactions.toLocaleString();
-  document.getElementById('statProd').textContent    = d.total_products.toLocaleString();
-  document.getElementById('statCountry').textContent = d.countries;
+  try {
+    const r = await fetch('/api/stats');
+    const d = await r.json();
+    document.getElementById('statTx').textContent      = d.total_transactions.toLocaleString();
+    document.getElementById('statProd').textContent    = d.total_products.toLocaleString();
+    document.getElementById('statCountry').textContent = d.countries;
+  } catch(e) { console.error('fetchStats error', e); }
 }
 
 async function fetchCountries() {
-  const r = await fetch('/api/countries');
-  const d = await r.json();
-  const sel = document.getElementById('selCountry');
-  sel.innerHTML = d.countries.map(c => `<option value="${c}">${c}</option>`).join('');
-  sel.value = 'United Kingdom';
+  try {
+    const r = await fetch('/api/countries');
+    const d = await r.json();
+    const sel = document.getElementById('selCountry');
+    sel.innerHTML = d.countries.map(c => `<option value="${c}">${c}</option>`).join('');
+    sel.value = 'United Kingdom';
+  } catch(e) { console.error('fetchCountries error', e); }
 }
 
-async function fetchItems() {
-  const r = await fetch('/api/items');
-  const d = await r.json();
-  allItems = d.items;
+/* ─────────────────────────────────────────────
+   AUTOCOMPLETE — SEARCH KE BACKEND
+───────────────────────────────────────────── */
+function doSearch(val) {
+  clearTimeout(acTimer);
+  const list = document.getElementById('acList');
+
+  if (!val || val.trim().length < 2) {
+    closeDropdown();
+    return;
+  }
+
+  // Tampilkan indikator mencari
+  list.innerHTML = '<div class="ac-item ac-loading">🔍 Mencari…</div>';
+  list.classList.add('open');
+
+  // Debounce 300ms
+  acTimer = setTimeout(async () => {
+    try {
+      const res = await fetch('/api/items?q=' + encodeURIComponent(val.trim()));
+      const data = await res.json();
+
+      list.innerHTML = '';
+
+      if (!data.items || data.items.length === 0) {
+        list.innerHTML = '<div class="ac-item ac-empty">Produk tidak ditemukan</div>';
+        list.classList.add('open');
+        return;
+      }
+
+      data.items.forEach(itemName => {
+        const div = document.createElement('div');
+        div.className   = 'ac-item';
+        div.textContent = itemName;
+
+        // PENTING: mousedown bukan click, supaya tidak kalah dengan blur
+        div.addEventListener('mousedown', function(e) {
+          e.preventDefault();
+          e.stopPropagation();
+          addToCart(itemName);
+        });
+
+        list.appendChild(div);
+      });
+
+      list.classList.add('open');
+    } catch(err) {
+      list.innerHTML = '<div class="ac-item ac-empty" style="color:#ef4444">Gagal memuat produk</div>';
+    }
+  }, 300);
 }
 
-/* ── Run Algorithm ────────────────────────────────────────────── */
+/* ─────────────────────────────────────────────
+   CART
+───────────────────────────────────────────── */
+function addToCart(itemName) {
+  // Tutup dropdown & kosongkan input
+  closeDropdown();
+  document.getElementById('cartInput').value = '';
+  document.getElementById('cartHint').style.display = 'none';
+
+  // Tambah ke cart jika belum ada
+  if (!cartItems.includes(itemName)) {
+    cartItems.push(itemName);
+    renderCart();
+  }
+}
+
+function removeFromCart(idx) {
+  cartItems.splice(idx, 1);
+  renderCart();
+}
+
+function renderCart() {
+  const wrap = document.getElementById('cartItems');
+  if (cartItems.length === 0) {
+    wrap.innerHTML = '';
+    return;
+  }
+  wrap.innerHTML = cartItems.map((item, i) =>
+    `<span class="cart-tag">
+      <span title="${item}">${item.length > 22 ? item.slice(0,22)+'…' : item}</span>
+      <button onmousedown="event.preventDefault(); removeFromCart(${i})">×</button>
+    </span>`
+  ).join('');
+}
+
+/* ─────────────────────────────────────────────
+   REKOMENDASI
+───────────────────────────────────────────── */
+async function getRecommendations() {
+  const cont = document.getElementById('recResults');
+
+  if (cartItems.length === 0) {
+    document.getElementById('cartHint').style.display = 'block';
+    cont.innerHTML = '';
+    return;
+  }
+
+  document.getElementById('cartHint').style.display = 'none';
+  cont.innerHTML = '<div class="loading"><div class="spinner"></div> Mencari rekomendasi…</div>';
+
+  try {
+    const r = await fetch('/api/recommend', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cart: cartItems, top_n: 5 }),
+    });
+    const d = await r.json();
+
+    if (d.status !== 'ok') {
+      cont.innerHTML = `<p class="hint" style="color:#ef4444">${d.message}</p>`;
+      return;
+    }
+
+    if (!d.recommendations || d.recommendations.length === 0) {
+      cont.innerHTML = `<p class="hint">Tidak ada rekomendasi untuk produk ini.<br>
+        Coba: turunkan Min. Support/Confidence, lalu jalankan ulang Apriori.</p>`;
+      return;
+    }
+
+    cont.innerHTML = '<div class="rec-list">' +
+      d.recommendations.map(rec => `
+        <div class="rec-item">
+          <div class="rec-name">🛍️ ${rec.item}</div>
+          <div class="rec-meta">
+            <span>Conf: <strong>${fmt(rec.confidence)}</strong></span>
+            <span>Lift: <strong>${fmtLift(rec.lift)}</strong></span>
+            <span>Sup: <strong>${fmt(rec.support)}</strong></span>
+          </div>
+          <div class="rec-based">Berdasarkan: ${rec.based_on.map(b=>`<em>${b}</em>`).join(', ')}</div>
+        </div>`
+      ).join('') + '</div>';
+  } catch(e) {
+    cont.innerHTML = `<p class="hint" style="color:#ef4444">Error: ${e.message}</p>`;
+  }
+}
+
+/* ─────────────────────────────────────────────
+   RUN APRIORI
+───────────────────────────────────────────── */
 async function runAlgorithm() {
   const btn  = document.getElementById('btnRun');
   const load = document.getElementById('rulesLoading');
   const info = document.getElementById('rulesInfo');
   const body = document.getElementById('rulesTbody');
 
-  btn.disabled = true;
+  btn.disabled    = true;
   btn.textContent = '⏳ Memproses…';
   load.style.display = 'block';
   info.style.display = 'none';
-  body.innerHTML = '';
+  body.innerHTML  = '';
 
   const payload = {
     min_support:    parseFloat(document.getElementById('ranSup').value),
@@ -73,32 +233,30 @@ async function runAlgorithm() {
     });
     const d = await r.json();
     load.style.display = 'none';
-    btn.disabled = false;
+    btn.disabled    = false;
     btn.textContent = '▶ Jalankan Apriori';
 
     if (d.status !== 'ok') {
-      body.innerHTML = `<tr><td colspan="7" class="empty">Error: ${d.message}</td></tr>`;
+      body.innerHTML = `<tr><td colspan="7" class="empty" style="color:#ef4444">Error: ${d.message}</td></tr>`;
       return;
     }
-    if (!d.rules.length) {
-      body.innerHTML = `<tr><td colspan="7" class="empty">${d.message || 'Tidak ada rules ditemukan.'}</td></tr>`;
+    if (!d.rules || d.rules.length === 0) {
+      body.innerHTML = `<tr><td colspan="7" class="empty">${d.message || 'Tidak ada rules. Coba turunkan threshold.'}</td></tr>`;
       return;
     }
 
-    // Info bar
     info.style.display = 'block';
     info.innerHTML = `✅ Ditemukan <strong>${d.count.toLocaleString()}</strong> association rules. Menampilkan top 100.`;
 
-    // Fill table
     body.innerHTML = d.rules.map((row, i) => {
-      const lift    = row.lift;
-      const badge   = lift >= 3   ? '<span class="badge badge-high">Kuat</span>'
-                    : lift >= 1.5 ? '<span class="badge badge-medium">Sedang</span>'
-                    :               '<span class="badge badge-low">Lemah</span>';
+      const lift  = row.lift;
+      const badge = lift >= 3   ? '<span class="badge badge-high">Kuat</span>'
+                  : lift >= 1.5 ? '<span class="badge badge-medium">Sedang</span>'
+                  :               '<span class="badge badge-low">Lemah</span>';
       const ants = row.antecedents.map(a => `<span class="item-pill" title="${a}">${a}</span>`).join('');
       const cons = row.consequents.map(c => `<span class="item-pill" title="${c}">${c}</span>`).join('');
       return `<tr>
-        <td>${i + 1}</td>
+        <td>${i+1}</td>
         <td>${ants}</td>
         <td><span class="arrow">→</span>${cons}</td>
         <td>${fmt(row.support)}</td>
@@ -108,34 +266,29 @@ async function runAlgorithm() {
       </tr>`;
     }).join('');
 
-    // Draw charts
     drawCharts(d.rules);
-
-    // Load popular
     loadPopular();
 
-    // Show recommender
-    document.getElementById('cardRecommend').style.display = 'block';
-
-  } catch (e) {
-    load.style.display = 'none';
-    btn.disabled = false;
-    btn.textContent = '▶ Jalankan Apriori';
-    body.innerHTML = `<tr><td colspan="7" class="empty">Error: ${e.message}</td></tr>`;
+  } catch(e) {
+    load.style.display  = 'none';
+    btn.disabled        = false;
+    btn.textContent     = '▶ Jalankan Apriori';
+    body.innerHTML = `<tr><td colspan="7" class="empty" style="color:#ef4444">Error: ${e.message}</td></tr>`;
   }
 }
 
-/* ── Charts ───────────────────────────────────────────────────── */
+/* ─────────────────────────────────────────────
+   CHARTS
+───────────────────────────────────────────── */
 function drawCharts(rules) {
-  const top50 = rules.slice(0, 50);
-  const labels = top50.map((_, i) => `R${i + 1}`);
+  const top50  = rules.slice(0, 50);
+  const labels = top50.map((_, i) => `R${i+1}`);
 
-  // Destroy old
-  if (chartLift)    { chartLift.destroy();    chartLift = null;    }
+  if (chartLift)    { chartLift.destroy();    chartLift    = null; }
   if (chartScatter) { chartScatter.destroy(); chartScatter = null; }
-  if (chartFreq)    { chartFreq.destroy();    chartFreq = null;    }
+  if (chartFreq)    { chartFreq.destroy();    chartFreq    = null; }
 
-  const opts = {
+  const base = {
     responsive: true,
     plugins: { legend: { labels: { color: '#8892a4' } } },
     scales: {
@@ -144,7 +297,6 @@ function drawCharts(rules) {
     }
   };
 
-  // Bar: Lift
   chartLift = new Chart(document.getElementById('chartLift'), {
     type: 'bar',
     data: {
@@ -153,170 +305,91 @@ function drawCharts(rules) {
         label: 'Lift',
         data: top50.map(r => r.lift),
         backgroundColor: top50.map(r =>
-          r.lift >= 3 ? 'rgba(34,197,94,.7)' :
+          r.lift >= 3   ? 'rgba(34,197,94,.7)'  :
           r.lift >= 1.5 ? 'rgba(245,158,11,.7)' : 'rgba(148,163,184,.5)'
         ),
         borderRadius: 4,
       }]
     },
-    options: { ...opts, plugins: { ...opts.plugins, title: { display: false } } }
+    options: base
   });
 
-  // Scatter: Support vs Confidence
   chartScatter = new Chart(document.getElementById('chartScatter'), {
     type: 'scatter',
     data: {
       datasets: [{
         label: 'Rules',
         data: rules.map(r => ({ x: r.support, y: r.confidence })),
-        backgroundColor: 'rgba(108,99,255,.5)',
+        backgroundColor: 'rgba(108,99,255,.6)',
         pointRadius: 5,
       }]
     },
     options: {
-      ...opts,
+      ...base,
       scales: {
-        x: { ...opts.scales.x, title: { display: true, text: 'Support', color: '#8892a4' } },
-        y: { ...opts.scales.y, title: { display: true, text: 'Confidence', color: '#8892a4' } },
+        x: { ...base.scales.x, title: { display:true, text:'Support',    color:'#8892a4' } },
+        y: { ...base.scales.y, title: { display:true, text:'Confidence', color:'#8892a4' } },
       }
     }
   });
 
-  // Bar: Item frequency in rules
-  const itemCount = {};
-  rules.forEach(r => {
-    [...r.antecedents, ...r.consequents].forEach(item => {
-      itemCount[item] = (itemCount[item] || 0) + 1;
-    });
-  });
-  const sorted = Object.entries(itemCount).sort((a, b) => b[1] - a[1]).slice(0, 20);
+  const cnt = {};
+  rules.forEach(r => [...r.antecedents, ...r.consequents].forEach(it => { cnt[it] = (cnt[it]||0)+1; }));
+  const sorted = Object.entries(cnt).sort((a,b)=>b[1]-a[1]).slice(0,20);
 
   chartFreq = new Chart(document.getElementById('chartFreq'), {
     type: 'bar',
     data: {
-      labels: sorted.map(([k]) => k.length > 30 ? k.slice(0, 30) + '…' : k),
+      labels: sorted.map(([k]) => k.length>30 ? k.slice(0,30)+'…' : k),
       datasets: [{
         label: 'Kemunculan dalam Rules',
-        data: sorted.map(([, v]) => v),
+        data: sorted.map(([,v]) => v),
         backgroundColor: 'rgba(0,210,255,.6)',
         borderRadius: 4,
       }]
     },
-    options: {
-      ...opts,
-      indexAxis: 'y',
-      scales: {
-        x: opts.scales.x,
-        y: { ...opts.scales.y, ticks: { color: '#8892a4', font: { size: 11 } } }
-      }
+    options: { ...base, indexAxis: 'y',
+      scales: { x: base.scales.x, y: { ...base.scales.y, ticks: { color:'#8892a4', font:{size:11} } } }
     }
   });
 }
 
-/* ── Popular Products ─────────────────────────────────────────── */
+/* ─────────────────────────────────────────────
+   POPULAR
+───────────────────────────────────────────── */
 async function loadPopular() {
   const cont = document.getElementById('popularContent');
   cont.innerHTML = '';
   document.getElementById('popularLoading').style.display = 'block';
-
-  const r = await fetch('/api/popular?n=20');
-  const d = await r.json();
-  document.getElementById('popularLoading').style.display = 'none';
-
-  const medals = ['🥇', '🥈', '🥉'];
-  const grid = document.createElement('div');
-  grid.className = 'popular-grid';
-
-  d.items.forEach((item, i) => {
-    const card = document.createElement('div');
-    card.className = 'pop-card';
-    card.innerHTML = `
-      <div class="pop-rank">${i < 3 ? medals[i] : i + 1}</div>
-      <div>
-        <div class="pop-name">${item.item}</div>
-        <div class="pop-count">${item.count.toLocaleString()} transaksi</div>
-      </div>`;
-    grid.appendChild(card);
-  });
-  cont.appendChild(grid);
-}
-
-/* ── Autocomplete ─────────────────────────────────────────────── */
-function autocomplete(val) {
-  const list = document.getElementById('acList');
-  if (!val || val.length < 2) { list.classList.remove('open'); return; }
-  const q = val.toUpperCase();
-  const matches = allItems.filter(i => i.includes(q)).slice(0, 10);
-  if (!matches.length) { list.classList.remove('open'); return; }
-  list.innerHTML = matches.map(m =>
-    `<div class="ac-item" onclick="addToCart('${m.replace(/'/g, "\\'")}')">${m}</div>`
-  ).join('');
-  list.classList.add('open');
-}
-
-function addToCart(item) {
-  if (!cartItems.includes(item)) {
-    cartItems.push(item);
-    renderCart();
+  try {
+    const r = await fetch('/api/popular?n=20');
+    const d = await r.json();
+    document.getElementById('popularLoading').style.display = 'none';
+    const medals = ['🥇','🥈','🥉'];
+    const grid = document.createElement('div');
+    grid.className = 'popular-grid';
+    d.items.forEach((item, i) => {
+      const card = document.createElement('div');
+      card.className = 'pop-card';
+      card.innerHTML = `
+        <div class="pop-rank">${i < 3 ? medals[i] : i+1}</div>
+        <div>
+          <div class="pop-name">${item.item}</div>
+          <div class="pop-count">${item.count.toLocaleString()} transaksi</div>
+        </div>`;
+      grid.appendChild(card);
+    });
+    cont.appendChild(grid);
+  } catch(e) {
+    document.getElementById('popularLoading').style.display = 'none';
   }
-  document.getElementById('cartInput').value = '';
-  document.getElementById('acList').classList.remove('open');
 }
 
-function removeFromCart(item) {
-  cartItems = cartItems.filter(i => i !== item);
-  renderCart();
-}
-
-function renderCart() {
-  const wrap = document.getElementById('cartItems');
-  wrap.innerHTML = cartItems.map(item =>
-    `<span class="cart-tag">${item.length > 25 ? item.slice(0, 25) + '…' : item}
-      <button onclick="removeFromCart('${item.replace(/'/g, "\\'")}')">×</button>
-    </span>`
-  ).join('');
-}
-
-/* ── Recommendations ──────────────────────────────────────────── */
-async function getRecommendations() {
-  if (!cartItems.length) {
-    document.getElementById('recResults').innerHTML =
-      '<p class="hint" style="color:#ef4444">Tambahkan produk ke keranjang dahulu.</p>';
-    return;
+/* ─────────────────────────────────────────────
+   TUTUP DROPDOWN KLIK DI LUAR
+───────────────────────────────────────────── */
+document.addEventListener('mousedown', function(e) {
+  if (!e.target.closest('.autocomplete-wrap')) {
+    closeDropdown();
   }
-
-  const r = await fetch('/api/recommend', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ cart: cartItems, top_n: 5 }),
-  });
-  const d = await r.json();
-  const cont = document.getElementById('recResults');
-
-  if (d.status !== 'ok' || !d.recommendations.length) {
-    cont.innerHTML = '<p class="hint">Tidak ada rekomendasi untuk produk ini. Coba produk lain.</p>';
-    return;
-  }
-
-  cont.innerHTML = '<div class="rec-list">' +
-    d.recommendations.map(rec => `
-      <div class="rec-item">
-        <div class="rec-name">🛍️ ${rec.item}</div>
-        <div class="rec-meta">
-          <span>Conf: <strong>${fmt(rec.confidence)}</strong></span>
-          <span>Lift: <strong>${fmtLift(rec.lift)}</strong></span>
-          <span>Sup: <strong>${fmt(rec.support)}</strong></span>
-        </div>
-        <div class="rec-meta" style="margin-top:4px">
-          Berdasarkan: ${rec.based_on.map(b => `<em>${b}</em>`).join(', ')}
-        </div>
-      </div>`
-    ).join('') +
-  '</div>';
-}
-
-/* ── Close autocomplete on outside click ─────────────────────── */
-document.addEventListener('click', e => {
-  if (!e.target.closest('.autocomplete-wrap'))
-    document.getElementById('acList').classList.remove('open');
 });

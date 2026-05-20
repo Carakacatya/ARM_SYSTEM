@@ -19,7 +19,7 @@
         <p>Association Rule Mining · Sistem Rekomendasi Produk</p>
       </div>
     </div>
-    <div class="header-stats" id="headerStats">
+    <div class="header-stats">
       <div class="stat-badge"><span id="statTx">–</span><small>Transaksi</small></div>
       <div class="stat-badge"><span id="statProd">–</span><small>Produk</small></div>
       <div class="stat-badge"><span id="statCountry">–</span><small>Negara</small></div>
@@ -27,10 +27,9 @@
   </div>
 </header>
 
-<!-- MAIN LAYOUT -->
 <div class="container">
 
-  <!-- LEFT: Controls -->
+  <!-- SIDEBAR KIRI -->
   <aside class="sidebar">
     <section class="card">
       <h2>⚙️ Parameter Apriori</h2>
@@ -67,19 +66,33 @@
       </button>
     </section>
 
-    <!-- Cart Recommender -->
-    <section class="card" id="cardRecommend" style="display:none">
+    <!-- REKOMENDASI KERANJANG -->
+    <section class="card" id="cardRecommend">
       <h2>🎯 Rekomendasi Keranjang</h2>
-      <p class="hint">Ketik nama produk, lalu lihat rekomendasi.</p>
+      <p class="hint">Ketik nama produk, pilih dari dropdown, lalu klik Cari Rekomendasi.</p>
 
+      <!-- Input autocomplete -->
       <div class="autocomplete-wrap">
-        <input type="text" id="cartInput" placeholder="Cari produk…" autocomplete="off"
-               oninput="autocomplete(this.value)">
+        <input
+          type="text"
+          id="cartInput"
+          placeholder="Cari produk… (min. 2 huruf)"
+          autocomplete="off"
+          id="cartInput"
+        >
+        <!-- Dropdown hasil pencarian -->
         <div class="autocomplete-list" id="acList"></div>
       </div>
 
+      <!-- Tag produk yang dipilih -->
       <div id="cartItems" class="cart-items"></div>
-      <button class="btn-secondary" onclick="getRecommendations()" style="margin-top:10px">
+
+      <!-- Info jika keranjang kosong -->
+      <p id="cartHint" class="hint" style="color:#f59e0b; display:none">
+        ⚠️ Pilih minimal 1 produk dari dropdown di atas dulu!
+      </p>
+
+      <button class="btn-secondary" id="btnRec" onclick="getRecommendations()" style="margin-top:10px">
         🔍 Cari Rekomendasi
       </button>
 
@@ -87,21 +100,20 @@
     </section>
   </aside>
 
-  <!-- RIGHT: Results -->
+  <!-- KONTEN KANAN -->
   <main class="main-content">
-
-    <!-- Tabs -->
     <nav class="tabs">
       <button class="tab active" onclick="showTab('tabRules', this)">📋 Aturan Asosiasi</button>
       <button class="tab" onclick="showTab('tabCharts', this)">📊 Visualisasi</button>
       <button class="tab" onclick="showTab('tabPopular', this)">🏆 Produk Populer</button>
     </nav>
 
-    <!-- Tab: Rules -->
+    <!-- TAB: RULES -->
     <div id="tabRules" class="tab-content active">
       <div id="rulesInfo" class="info-bar" style="display:none"></div>
       <div id="rulesLoading" class="loading" style="display:none">
-        <div class="spinner"></div> Memproses data… (ini bisa 10–30 detik)
+        <div class="spinner"></div>
+        <p>Memproses data… harap tunggu (bisa 15–40 detik)</p>
       </div>
       <div class="table-wrap">
         <table id="rulesTable">
@@ -123,7 +135,7 @@
       </div>
     </div>
 
-    <!-- Tab: Charts -->
+    <!-- TAB: CHARTS -->
     <div id="tabCharts" class="tab-content">
       <div class="charts-grid">
         <div class="chart-card">
@@ -141,7 +153,7 @@
       </div>
     </div>
 
-    <!-- Tab: Popular -->
+    <!-- TAB: POPULAR -->
     <div id="tabPopular" class="tab-content">
       <div id="popularLoading" class="loading" style="display:none">
         <div class="spinner"></div> Memuat data populer…
@@ -150,7 +162,6 @@
         <p class="hint">Jalankan algoritma untuk melihat produk terpopuler.</p>
       </div>
     </div>
-
   </main>
 </div>
 
